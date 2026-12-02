@@ -64,12 +64,9 @@ jobs:
   image:
     needs: test
     runs-on: ubuntu-latest
-
-    # ИНЦИДЕНТ 1: для push в GHCR права пока недостаточно (не добавляем packages: write)
     permissions:
       contents: read
-      packages: write 
-
+      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -105,7 +102,6 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-
           payload = json.loads(Path("health.json").read_text(encoding="utf-8"))
           assert payload == {"status": "ok"}, f"unexpected /health payload:{payload}"
           PY
@@ -131,28 +127,29 @@ jobs:
           docker push "${IMAGE_NAME}:${GITHUB_SHA}"
           docker push "${IMAGE_NAME}:latest"
 
-        deploy:
-          needs: image
-          if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-          runs-on: [self-hosted, devops-vm]
-          permissions:
-            contents: read
-          concurrency:
-            group: deploy-devops-vm
-            cancel-in-progress: false
-          env:
-            VM_HOST: 192.168.56.101 # <--- УКАЖИТЕ IP ВАШЕЙ ВМ (Host-only)
-          steps:
-            - name: Checkout
-              uses: actions/checkout@v4
-              with:
-                persist-credentials: false
+  # ⬇️ НОВОЕ ЗАДАНИЕ ДЛЯ КОНТРОЛЬНОЙ РАБОТЫ (Должно быть на одном уровне с lint, test, image)
+  deploy:
+    needs: image
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: [self-hosted, devops-vm]
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-devops-vm
+      cancel-in-progress: false
+    env:
+      VM_HOST: 192.168.56.101 # <--- УБЕДИТЕСЬ, ЧТО ЗДЕСЬ ВАШ IP!
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-            - name: Deploy with Ansible
-              working-directory: ansible
-              run: |
-                ansible-playbook -i inventory/prod.ini site.yml -e "app_tag=${{ github.sha }}"
+      - name: Deploy with Ansible
+        working-directory: ansible
+        run: |
+          ansible-playbook -i inventory/prod.ini site.yml -e "app_tag=${{ github.sha }}"
 
-            - name: Check through Nginx
-              run: |
-                curl --fail --silent --show-error --max-time 10 "http://${VM_HOST}/health"
+      - name: Check through Nginx
+        run: |
+          curl --fail --silent --show-error --max-time 10 "http://${VM_HOST}/health"
